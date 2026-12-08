@@ -17,13 +17,16 @@ PORT="${PORT:-8000}"
 BASE_URL="http://127.0.0.1:${PORT}"
 LOG="$ROOT/.uvicorn-check.log"
 
-echo "==> [1/4] pytest (kernel fuzz + FastAPI tests)"
+echo "==> [1/5] pytest (kernel fuzz + FastAPI step/trial tests)"
 "$PY" -m pytest tests -q
 
-echo; echo "==> [2/4] full-batch alignment via TestClient (loss + both grads <= 1e-6)"
+echo; echo "==> [2/5] full-batch alignment via TestClient (loss + both grads <= 1e-6)"
 "$PY" scripts/align_check.py
 
-echo; echo "==> [3/4] launch uvicorn on ${BASE_URL}"
+echo; echo "==> [3/5] per-scheme trial alignment via TestClient (loss + both grads <= 1e-6)"
+"$PY" scripts/trial_check.py
+
+echo; echo "==> [4/5] launch uvicorn on ${BASE_URL}"
 "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 SRV_PID=$!
 cleanup() {
@@ -44,7 +47,9 @@ if [ "$UP" -ne 1 ]; then
 fi
 echo "server healthy (pid $SRV_PID)"
 
-echo; echo "==> [4/4] live HTTP checks: cross-block alignment + rollback + SGD"
+echo; echo "==> [5/5] live HTTP checks: cross-block alignment + rollback + SGD"
 BASE_URL="$BASE_URL" "$PY" scripts/live_check.py
+BASE_URL="$BASE_URL" "$PY" scripts/trial_check_live.py
 
 echo; echo "==> ALL CHECKS PASSED"
+

@@ -64,5 +64,33 @@ jq '. + {score_cap: 2, learning_rate: 0}' "$CROSS" \
   | curl -sS -X POST "$BASE_URL/v1/train/step" -H 'Content-Type: application/json' --data @- \
   | jq '{loss, score_cap, tile_count, step}'
 
+echo; echo "==> Same-batch trial: three description correction schemes at the SAME"
+echo "    weights (scheme 1 interchanges rows 0/3; scheme 2 leaves unmatched"
+echo "    rows and is skipped; nothing is trained)"
+TRIAL="$ROOT/samples/trial_request.json"
+trial_jq='{ok, step_count, training_state_unchanged, score_cap,
+  scheme_count, trainable_scheme_count, skipped_scheme_count,
+  scored_dot_product_count,
+  schemes: [.schemes[] | {index, name, trainable, reason, positive_pair_count,
+    loss, loss_image_to_text, loss_text_to_image, tile_count, pair_count,
+    scored_forward_pair_count, scored_dot_product_count,
+    corrections,
+    missing_image_rows: (if .error then [.error.missing_pairs.image[] | {index, artifact_id}] else [] end),
+    missing_text_rows:   (if .error then [.error.missing_pairs.text[]  | {index, artifact_id}] else [] end)}]}'
+jq '. + {score_cap: 2}' "$TRIAL" \
+  | curl -sS -X POST "$BASE_URL/v1/train/trial" -H 'Content-Type: application/json' --data @- \
+  | jq "$trial_jq"
+
+echo; echo "==> State after the trial: weights and step_count unchanged"
+curl -sS "$BASE_URL/v1/state" | jq '{ok, step_count}'
+
+echo; echo "==> Same trial with score_cap=1 (every scheme still computed;"
+echo "    reported dot-product score total counts forward + backward passes)"
+jq '. + {score_cap: 1}' "$TRIAL" \
+  | curl -sS -X POST "$BASE_URL/v1/train/trial" -H 'Content-Type: application/json' --data @- \
+  | jq '{score_cap, scored_dot_product_count,
+         schemes: [.schemes[] | {name, trainable, loss}]}'
+
 echo; echo "Done. Strict numeric assertions (<=1e-6) and rollback checks:"
 echo "    BASE_URL=$BASE_URL python scripts/live_check.py"
+echo "    BASE_URL=$BASE_URL python scripts/trial_check.py"

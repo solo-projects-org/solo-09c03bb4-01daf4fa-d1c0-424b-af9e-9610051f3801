@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from . import __version__
 from .config import settings
-from .schemas import TrainStepRequest
+from .schemas import BatchTrialRequest, TrainStepRequest
 from .tower import (
     FeatureDimError,
     MissingPositiveError,
@@ -55,6 +55,7 @@ def create_app() -> FastAPI:
                 "GET /v1/initial-weights",
                 "POST /v1/reset",
                 "POST /v1/train/step",
+                "POST /v1/train/trial",
             ],
         }
 
@@ -120,6 +121,38 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=422, content=exc.to_dict())
 
         return outcome.to_response()
+
+    @app.post("/v1/train/trial", tags=["training"])
+    def train_trial(req: BatchTrialRequest):
+        """Try several description correction schemes without changing training state.
+
+        Each scheme supplies corrected artifact numbers by 0-based text row;
+        unlisted rows keep the recorded number (an empty scheme is the batch
+        as recorded).  Positives are rebuilt from the fully corrected numbers.
+        Schemes in which some sample has no same-number counterpart are
+        reported as ``trainable=false`` with *all* unmatched rows on both
+        sides (``image`` and ``text`` index + artifact number); the other
+        schemes are still computed.
+
+        Trainable schemes get the usual bidirectional loss, both directional
+        means and both tower weight gradients, all evaluated at the one
+        current training weight pair shared by the whole trial.  The trial
+        never writes weights, parameter ``.grad`` or the step counter.
+        """
+        try:
+            return state.trial_schemes(
+                image_features=req.image_features,
+                image_ids=req.image_ids,
+                text_features=req.text_features,
+                text_ids=req.text_ids,
+                schemes=[
+                    {"name": s.name, "text_id_by_row": s.text_id_by_row}
+                    for s in req.schemes
+                ],
+                score_cap=req.score_cap,
+            )
+        except (FeatureDimError, NonFiniteFeatureError, TrainingStepError) as exc:
+            return JSONResponse(status_code=422, content=exc.to_dict())
 
     return app
 

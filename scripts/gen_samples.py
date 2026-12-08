@@ -81,16 +81,56 @@ def build_missing_positive(base: dict) -> dict:
     return payload
 
 
+def build_trial(base: dict) -> dict:
+    """Batch-trial payload: same batch, several description renumberings.
+
+    All schemes are tried against the same photos/descriptions and share the
+    current tower weights.  ``text_id_by_row`` keys are 0-based rows of the
+    description (text) side.
+    """
+    payload = {k: v for k, v in base.items() if not k.startswith("_")}
+    payload = json.loads(json.dumps(payload))  # deep copy
+    payload["score_cap"] = 2
+    payload["schemes"] = [
+        {
+            "name": "keep-original",
+            "text_id_by_row": {},
+        },
+        {
+            "name": "swap-row-0-and-3",
+            "text_id_by_row": {"0": "ART-B", "3": "ART-A"},
+        },
+        {
+            "name": "swap-rows-3-4-away",
+            "text_id_by_row": {"0": "ART-D", "3": "ART-C", "4": "ART-C"},
+        },
+    ]
+    payload["_comment"] = (
+        "Same-batch trial: scheme 0 keeps every recorded number; scheme 1 "
+        "interchanges the artifact numbers of text rows 0 (ART-A -> ART-B) and "
+        "3 (ART-B -> ART-A); scheme 2 moves text row 0 to the unknown ART-D and "
+        "renumbers text rows 3-4 from ART-B to ART-C, leaving image rows 2-3 "
+        "(ART-B) and text row 0 without any same-number counterpart.  Rows are "
+        "0-based description row numbers.  Schemes 0 and 1 are trainable; "
+        "scheme 2 reports all missing rows on both sides and is skipped."
+    )
+    return payload
+
+
 def main() -> None:
     SAMPLES.mkdir(parents=True, exist_ok=True)
     cross = build_cross_block()
     missing = build_missing_positive(cross)
+    trial = build_trial(cross)
 
     (SAMPLES / "cross_block_request.json").write_text(
         json.dumps(cross, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     (SAMPLES / "missing_positive_request.json").write_text(
         json.dumps(missing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (SAMPLES / "trial_request.json").write_text(
+        json.dumps(trial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     # Quick structural summary.
@@ -102,6 +142,8 @@ def main() -> None:
           f"pairs={len(cross['image_ids'])*len(cross['text_ids'])} "
           f"positive_pairs={pos} cap={cross['score_cap']}")
     print(f"wrote {SAMPLES/'missing_positive_request.json'}")
+    print(f"wrote {SAMPLES/'trial_request.json'}")
+    print(f"  schemes={len(trial['schemes'])} cap={trial['score_cap']}")
 
 
 if __name__ == "__main__":
